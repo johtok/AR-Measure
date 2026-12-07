@@ -1,60 +1,28 @@
-# AR Measure Area 📐📱
+# AR Measure — v0.2 development
 
-An advanced Augmented Reality (AR) Android application built with **Jetpack Compose** and **Sceneview (ARCore)** that allows users to measure real-world distances, calculate enclosed surface areas, and measure vertical dimensions using their smartphone camera.
+This branch replaces the ARCore-dependent app shell with a local camera and IMU capture foundation. The prior version, including its working ARCore measurement screens, remains on the original branch.
 
----
+## Alpha 01
 
-## 🌟 Key Features
+- Full-screen rear camera preview and central aiming reticle.
+- Thumb-accessible length, height, area and centroid mode selector.
+- Explicit camera permission, low-light guidance and sensor readiness status.
+- CameraX preview and latest-frame YUV analyzer; timestamped, bounded accelerometer and gyroscope sample buffer.
+- Engine-independent metric centroid calculation retained.
+- Point placement intentionally disabled until metric pose and depth are available. Sensor availability alone is not tracking accuracy.
 
-1. **AR Surface & Plane Detection**
-   - Utilizes Google ARCore and Sceneview to detect horizontal and vertical surfaces in real time.
-   - Intelligent tracking failure notifications guide users when lighting or surface textures are insufficient.
+## Next milestones
 
-2. **Linear Distance Measurement**
-   - Tap to place 3D marker nodes in AR space.
-   - Automatically computes and displays real-time cumulative distances between points in centimeters (cm).
+1. Validate frame timestamps, intrinsics, camera-to-IMU extrinsics and synchronization on the Galaxy S26.
+2. Implement and benchmark local depth inference (Depth Anything 3 candidate; verify model size, operator support, metric scale, and Vulkan backend before selecting it).
+3. Estimate metric poses with visual-inertial tracking and fuse depth observations. Do not assume that monocular relative depth or accelerometer integration alone gives metric position.
+4. Expose world-space points, plane snapping and uncertainty to the UI, then enable point placement, undo, reset and measurement history.
+5. Benchmark accuracy, latency, sustained thermal load and recovery against v0.1 using known dimensions.
 
-3. **Enclosed Surface Area Calculation**
-   - Automatically calculates the polygon area enclosed by placed markers using the **Convex Hull** algorithm and the **Shoelace Formula**.
-   - Displays real-time area measurements in square centimeters (`cm²`).
+## Build
 
-4. **Vertical & Cube Dimension Measurement**
-   - Supports vertical height and 3D cube measuring modes using camera pitch and depth calculations relative to anchor points.
+Use Android SDK 35, JDK 17, and the checked-in Gradle wrapper:
+`./gradlew :app:testDebugUnitTest :app:assembleDebug`.
+The existing Android APK CI workflow remains available.
 
-5. **Interactive UI & Coaching Overlays**
-   - Real-time instructional guidance (`InstructionalOverlay`) instructing users to point the camera down or add points.
-   - Smooth animations and Material 3 design system components.
-
----
-
-## 🛠️ Tech Stack & Architecture
-
-- **UI Framework**: [Jetpack Compose](https://developer.android.com/jetpack/compose) with Material 3.
-- **AR Engine**: [Sceneview AR](https://github.com/Sceneview/sceneview-android) (Kotlin ARCore wrapper).
-- **Language**: Kotlin 2.1.20.
-- **Build System**: Gradle 8.12 with Android Gradle Plugin (AGP) 8.6+.
-- **Core Components**:
-  - [`DistanceScreen.kt`](file:///Users/mauliktogadiya/Maulik/Android/MI/ar-measure-area/app/src/main/java/com/hanif/armeasurearea/DistanceScreen.kt): Main AR session and gesture handling screen.
-  - [`AreaDistanceHelper.kt`](file:///Users/mauliktogadiya/Maulik/Android/MI/ar-measure-area/app/src/main/java/com/hanif/armeasurearea/utils/AreaDistanceHelper.kt): Geometry utilities for total distance calculation, convex hull computation, and Shoelace area formula.
-  - [`NodeHelper.kt`](file:///Users/mauliktogadiya/Maulik/Android/MI/ar-measure-area/app/src/main/java/com/hanif/armeasurearea/utils/NodeHelper.kt): AR anchor and line transformation management.
-  - [`InstructionalOverlay.kt`](file:///Users/mauliktogadiya/Maulik/Android/MI/ar-measure-area/app/src/main/java/com/hanif/armeasurearea/composables/InstructionalOverlay.kt): Dynamic instructional card overlay based on tracking state.
-
----
-
-## 🚀 Getting Started
-
-### Prerequisites
-- Android Studio Ladybug / Koala or newer.
-- Android device or emulator supporting **Google Play Services for AR (ARCore)** (API level 24+).
-- Gradle 8.12 (configured via Gradle Wrapper).
-
-### Building and Running
-1. Clone or open the project in Android Studio.
-2. Sync project with Gradle files.
-3. Connect an ARCore-compatible physical device with USB debugging enabled.
-4. Run the app (`app:assembleDebug`).
-
----
-
-## 📄 License
-This project is open-source and available under the MIT License.
+Original app: [maulik22995/AR-Measure](https://github.com/maulik22995/AR-Measure).

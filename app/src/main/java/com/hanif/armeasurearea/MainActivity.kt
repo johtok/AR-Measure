@@ -1,39 +1,44 @@
 package com.hanif.armeasurearea
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.layout.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.hanif.armeasurearea.ui.theme.ARMeasureAreaTheme
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.mutableStateOf
+import androidx.core.content.ContextCompat
 
 class MainActivity : ComponentActivity() {
+    private val cameraGranted = mutableStateOf(false)
+    private lateinit var imu: ImuCapture
+    private val permission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        cameraGranted.value = it
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        imu = ImuCapture(this)
+        cameraGranted.value = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
         setContent {
-            ARMeasureAreaTheme {
-                var centerMode by remember { mutableStateOf(true) }
-                Scaffold(modifier = Modifier.fillMaxSize()) { innerPadding ->
-                    Column(Modifier.fillMaxSize().padding(innerPadding)) {
-                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = centerMode, onClick = { centerMode = true },
-                                label = { Text("3D center") })
-                            FilterChip(selected = !centerMode, onClick = { centerMode = false },
-                                label = { Text("Distance / area") })
-                        }
-                        Box(Modifier.weight(1f).fillMaxWidth()) {
-                            if (centerMode) CentroidScreen(this@MainActivity)
-                            else DistanceScreen(PaddingValues(0.dp), this@MainActivity)
-                        }
-                    }
-                }
+            MeasureScreen(this, cameraGranted.value, imu) {
+                permission.launch(Manifest.permission.CAMERA)
             }
         }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        cameraGranted.value = ContextCompat.checkSelfPermission(this, Manifest.permission.CAMERA) ==
+            PackageManager.PERMISSION_GRANTED
+        imu.start()
+    }
+
+    override fun onPause() {
+        imu.stop()
+        super.onPause()
     }
 }
