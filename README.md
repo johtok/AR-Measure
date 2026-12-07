@@ -26,3 +26,13 @@ Use Android SDK 35, JDK 17, and the checked-in Gradle wrapper:
 The existing Android APK CI workflow remains available.
 
 Original app: [maulik22995/AR-Measure](https://github.com/maulik22995/AR-Measure).
+
+### Alpha 02: engine groundwork
+
+The analyzer now produces owned RGB frames at up to 5 Hz, including rotation and sensor-to-buffer transforms, raw camera calibration when supplied by the device, and recent IMU readings only if the camera declares a comparable monotonic clock. The data are retained in a single latest-frame slot, not uploaded.
+
+The engine defines a depth backend interface and tested pinhole unprojection and world-frame geometry. Physical measurement remains gated on metric depth and pose; the provisional confidence gate is not a calibrated error bound. No neural backend or Vulkan inference is included yet.
+
+DA3-SMALL (80M weights, Apache-2.0) outputs relative depth and poses. It needs an independently established metric scale. DA3METRIC-LARGE (350M, Apache-2.0) provides focal-aware metric depth but may be too slow for mobile. Candidate GPU path: export a fixed-shape DA3-SMALL ONNX graph and verify support, numerical agreement and profiling under ncnn Vulkan on the S26; do not claim support until this works.
+
+Model reference: https://github.com/ByteDance-Seed/depth-anything-3

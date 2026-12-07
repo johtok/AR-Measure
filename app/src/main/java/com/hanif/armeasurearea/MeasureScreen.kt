@@ -2,12 +2,16 @@ package com.hanif.armeasurearea
 
 import android.hardware.Sensor
 import android.os.SystemClock
+import androidx.camera.camera2.interop.Camera2CameraInfo
+import androidx.camera.camera2.interop.ExperimentalCamera2Interop
+import android.hardware.camera2.CameraCharacteristics
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -19,6 +23,9 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
+import com.hanif.armeasurearea.engine.FrameInput
+import com.hanif.armeasurearea.engine.CameraCalibration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -43,6 +50,7 @@ fun MeasureScreen(activity: MainActivity, cameraGranted: Boolean, imu: ImuCaptur
     var frame by remember { mutableStateOf<FrameInfo?>(null) }
     var imuReady by remember { mutableStateOf(false) }
     val latest = remember { AtomicReference<FrameInfo?>(null) }
+    val engineInput = remember { AtomicReference<FrameInput?>(null) }
     val accent = Color(0xFF8CE5D1)
     MaterialTheme(colorScheme = darkColorScheme(primary = accent, surface = Color(0xFF182321))) {
         LaunchedEffect(cameraGranted) {
@@ -57,7 +65,7 @@ fun MeasureScreen(activity: MainActivity, cameraGranted: Boolean, imu: ImuCaptur
         }
         Box(Modifier.fillMaxSize().background(Color(0xFF101716))) {
             if (cameraGranted) {
-                CameraFeed(activity, latest, { cameraError = it })
+                CameraFeed(activity, imu, latest, engineInput, { cameraError = it })
             }
             Canvas(Modifier.fillMaxSize()) {
                 val r = 12.dp.toPx()
@@ -72,9 +80,12 @@ fun MeasureScreen(activity: MainActivity, cameraGranted: Boolean, imu: ImuCaptur
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
                     Surface(color = Color(0xE6182321), shape = RoundedCornerShape(16.dp)) {
-                        Column(Modifier.padding(horizontal = 15.dp, vertical = 9.dp)) {
-                            Text("Measure", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
-                            Text("v0.2 · local capture", color = accent, style = MaterialTheme.typography.labelSmall)
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 9.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Image(painterResource(R.drawable.measure_mark), contentDescription = null, modifier = Modifier.size(40.dp))
+                            Column {
+                                Text("Measure", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.SemiBold)
+                                Text("v0.2 · local capture", color = accent, style = MaterialTheme.typography.labelSmall)
+                            }
                         }
                     }
                     FilledTonalButton(onClick = { showInfo = true }) { Text("Status") }
@@ -128,8 +139,9 @@ fun MeasureScreen(activity: MainActivity, cameraGranted: Boolean, imu: ImuCaptur
     }
 }
 
+@androidx.annotation.OptIn(markerClass = [ExperimentalCamera2Interop::class])
 @Composable
-private fun CameraFeed(activity: MainActivity, latest: AtomicReference<FrameInfo?>, onError: (String?) -> Unit) {
+private fun CameraFeed(activity: MainActivity, imu: ImuCapture, latest: AtomicReference<FrameInfo?>, engineInput: AtomicReference<FrameInput?>, onError: (String?) -> Unit) {
     val context = LocalContext.current
     val view = remember { PreviewView(context).apply {
         implementationMode = PreviewView.ImplementationMode.COMPATIBLE
@@ -142,29 +154,58 @@ private fun CameraFeed(activity: MainActivity, latest: AtomicReference<FrameInfo
         val future = ProcessCameraProvider.getInstance(context)
         val preview = Preview.Builder().build().apply { setSurfaceProvider(view.surfaceProvider) }
         val analyzer = ImageAnalysis.Builder().setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-            .build()
+            .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888).build()
+        val realTimeClock = java.util.concurrent.atomic.AtomicBoolean(false)
+        val calibration = AtomicReference<CameraCalibration?>(null)
+        var lastCopied = 0L
         var disposed = false
         var provider: ProcessCameraProvider? = null
         analyzer.setAnalyzer(executor) { image ->
             try {
-                val buffer = image.planes[0].buffer
-                val start = buffer.position()
-                val end = buffer.limit()
-                var sum = 0
-                var count = 0
-                for (i in start until end step 127) {
-                    sum += buffer.get(i).toInt() and 255
-                    count++
+                // Sample at most 5 Hz while the model backend is absent, so preview stays responsive.
+                val now = SystemClock.elapsedRealtimeNanos()
+                if (now - lastCopied < 200_000_000L) return@setAnalyzer
+                lastCopied = now
+                val plane = image.planes[0]
+                val buffer = plane.buffer
+                val offset = buffer.position()
+                val width = image.width
+                val height = image.height
+                val rgb = ByteArray(width * height * 3)
+                var cursor = 0
+                var lumaSum = 0L
+                for (y in 0 until height) for (x in 0 until width) {
+                    val i = offset + y * plane.rowStride + x * plane.pixelStride
+                    if (i + 2 >= buffer.limit()) return@setAnalyzer
+                    val r = buffer.get(i)
+                    val g = buffer.get(i+1)
+                    val b = buffer.get(i+2)
+                    rgb[cursor++] = r; rgb[cursor++] = g; rgb[cursor++] = b
+                    lumaSum += ((r.toInt() and 255) * 54 + (g.toInt() and 255) * 183 + (b.toInt() and 255) * 19) / 256
                 }
-                if (count > 0) latest.set(FrameInfo(image.imageInfo.timestamp,
-                    SystemClock.elapsedRealtimeNanos(), sum / count))
+                val t = image.imageInfo.timestamp
+                val matrix = FloatArray(9).also { image.imageInfo.sensorToBufferTransformMatrix.getValues(it) }
+                val synced = realTimeClock.get()
+                val samples = if (synced) imu.snapshot().filter { it.timeNanos in (t-250_000_000L)..t } else emptyList()
+                engineInput.set(FrameInput(t, width, height, rgb, image.imageInfo.rotationDegrees,
+                    matrix, samples, synced, calibration.get()))
+                latest.set(FrameInfo(t, now, (lumaSum/(width.toLong()*height)).toInt()))
             } finally { image.close() }
         }
         future.addListener({
             if (!disposed) {
                 try {
                     provider = future.get()
-                    provider!!.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, preview, analyzer)
+                    val camera = provider!!.bindToLifecycle(activity, CameraSelector.DEFAULT_BACK_CAMERA, preview, analyzer)
+                    val info = Camera2CameraInfo.from(camera.cameraInfo)
+                    val source = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE)
+                    val active = info.getCameraCharacteristic(CameraCharacteristics.SENSOR_INFO_PRE_CORRECTION_ACTIVE_ARRAY_SIZE)
+                    calibration.set(CameraCalibration(
+                        info.getCameraCharacteristic(CameraCharacteristics.LENS_INTRINSIC_CALIBRATION),
+                        active?.let { intArrayOf(it.left,it.top,it.right,it.bottom) },
+                        info.getCameraCharacteristic(CameraCharacteristics.LENS_POSE_ROTATION),
+                        info.getCameraCharacteristic(CameraCharacteristics.LENS_POSE_TRANSLATION)))
+                    realTimeClock.set(source == CameraCharacteristics.SENSOR_INFO_TIMESTAMP_SOURCE_REALTIME)
                     errorCallback(null)
                 } catch (e: Exception) {
                     errorCallback("Camera unavailable")
@@ -177,6 +218,7 @@ private fun CameraFeed(activity: MainActivity, latest: AtomicReference<FrameInfo
             provider?.unbind(preview, analyzer)
             executor.shutdown()
             latest.set(null)
+            engineInput.set(null)
         }
     }
 }
