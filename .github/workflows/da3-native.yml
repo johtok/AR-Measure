@@ -1,0 +1,27 @@
+name: DA3 Android Vulkan cross-build
+on:
+  push:
+    branches: [v0.2-ai-reconstruction]
+    paths: ['tools/build-da3-android.sh', '.github/workflows/da3-native.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  native:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Configure Android NDK and host shader compiler
+        shell: bash
+        run: |
+          echo "ANDROID_NDK_HOME=$(find "$ANDROID_HOME/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)" >> "$GITHUB_ENV"
+          sudo apt-get update
+          sudo apt-get install -y glslc ninja-build
+      - name: Build pinned native engine for arm64-v8a
+        run: bash tools/build-da3-android.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: da3-native-arm64-vulkan
+          path: build/da3-native/arm64-v8a/libdepthanything.so
+          if-no-files-found: error

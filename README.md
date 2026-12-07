@@ -36,3 +36,7 @@ The engine defines a depth backend interface and tested pinhole unprojection and
 DA3-SMALL (80M weights, Apache-2.0) outputs relative depth and poses. It needs an independently established metric scale. DA3METRIC-LARGE (350M, Apache-2.0) provides focal-aware metric depth but may be too slow for mobile. Candidate GPU path: export a fixed-shape DA3-SMALL ONNX graph and verify support, numerical agreement and profiling under ncnn Vulkan on the S26; do not claim support until this works.
 
 Model reference: https://github.com/ByteDance-Seed/depth-anything-3
+
+### Native Vulkan experiment
+
+Prefer the MIT-licensed [depth-anything.cpp](https://github.com/localai-org/depth-anything.cpp) GGML port over writing a bespoke export pipeline first. It exposes depth, confidence, and multi-view pose/cloud APIs and supports a Vulkan build. The pinned-source Android NDK cross-build workflow is an independent experiment; it does not claim a working Android runtime or package the library into the app yet. Next device gate: load the library with JNI, run DA3-SMALL on a known frame, compare CPU/GPU output and time, then test multi-view alignment and metric calibration.
