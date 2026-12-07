@@ -13,6 +13,20 @@ fi
 git -C "$src" fetch origin "$commit"
 git -C "$src" checkout --detach "$commit"
 git -C "$src" submodule update --init --recursive
+# SPIRV-Headers is header-only. Install a pinned revision into an isolated
+# prefix so the Android cross toolchain can locate its CMake config explicitly.
+spirv_src="$work/SPIRV-Headers"
+spirv_prefix="$work/spirv-prefix"
+spirv_commit=fb7d5ab23313c09950e95d55d88366a2ce6f40c6
+if [[ ! -d "$spirv_src/.git" ]]; then
+  git clone --no-checkout https://github.com/KhronosGroup/SPIRV-Headers.git "$spirv_src"
+fi
+git -C "$spirv_src" fetch origin "$spirv_commit"
+git -C "$spirv_src" checkout --detach "$spirv_commit"
+cmake -S "$spirv_src" -B "$work/spirv-build" -DCMAKE_INSTALL_PREFIX="$spirv_prefix"
+cmake --install "$work/spirv-build"
+spirv_config="$(find "$spirv_prefix" -name SPIRV-HeadersConfig.cmake -o -name spirv-headers-config.cmake | head -1)"
+test -n "$spirv_config"
 # glslc has to run on the build host; libvulkan comes from the target NDK sysroot.
 glslc="$(command -v glslc || true)"
 if [[ -z "$glslc" ]]; then
@@ -26,6 +40,7 @@ cmake -S "$src" -B "$work/arm64-v8a" -G Ninja \
   -DDA_SHARED=ON -DDA_BUILD_CLI=OFF -DDA_BUILD_TESTS=OFF \
   -DDA_GGML_LLAMAFILE=OFF -DDA_GGML_VULKAN=ON \
   -DGGML_NATIVE=OFF -DGGML_OPENMP=OFF \
+  -DSPIRV-Headers_DIR="$(dirname "$spirv_config")" \
   -DVulkan_GLSLC_EXECUTABLE="$glslc"
 cmake --build "$work/arm64-v8a" --target depthanything --parallel "${DA3_BUILD_JOBS:-2}"
 lib="$work/arm64-v8a/libdepthanything.so"
